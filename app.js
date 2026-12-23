@@ -405,7 +405,7 @@ function drawUnlock(notice) {
     lockShell("Set up with your invite code", `
       <p class="dim" style="margin-top:1rem">The owner invited you to this dashboard and gave you an
       <strong style="color:var(--text)">invite code</strong>. Enter it here and you'll set up your own login —
-      your own PIN + authenticator, never the owner's.</p>
+      your own PIN, never the owner's. No phone or app needed.</p>
       <form onsubmit="return inviteEntry(event)">
         <div class="field" style="margin-top:1rem">
           <label class="lbl" for="invite-code-entry">Invite code</label>
@@ -421,8 +421,9 @@ function drawUnlock(notice) {
   }
   if (unlockMode === "member") {
     lockShell("Team member sign-in", `
-      <p class="dim" style="margin-top:1rem">Sign in with the login you set up from your invite — not the owner's.
-      A recovery code works in place of the 6-digit code. You'll only see the parts of the dashboard your role allows.</p>
+      <p class="dim" style="margin-top:1rem">Sign in with the login you set up from your invite — your email and
+      your PIN, not the owner's. No phone or app needed. You'll only see the parts of the dashboard your role allows.
+      Forgotten your PIN? The owner can reset it for you.</p>
       <form onsubmit="return memberUnlock(event)">
         <div class="field" style="margin-top:1rem">
           <label class="lbl" for="member-email">Your email</label>
@@ -431,10 +432,6 @@ function drawUnlock(notice) {
         <div class="field">
           <label class="lbl" for="member-pin">Your PIN</label>
           <input class="inp" id="member-pin" type="password" inputmode="numeric" autocomplete="current-password" required>
-        </div>
-        <div class="field">
-          <label class="lbl" for="member-code">6-digit authenticator code (or recovery code)</label>
-          <input class="inp" id="member-code" autocomplete="one-time-code" required>
         </div>
         <button type="submit" class="btn btn-primary btn-big" id="member-unlock-btn">Sign in</button>
         ${errBox("unlock-err")}
@@ -488,11 +485,10 @@ async function memberUnlock(ev) {
   ev.preventDefault();
   const email = document.getElementById("member-email").value.trim();
   const pin = document.getElementById("member-pin").value.replace(/\D/g, "");
-  const code = document.getElementById("member-code").value.trim();
   const btn = document.getElementById("member-unlock-btn");
   btn.disabled = true; btn.textContent = "Signing in…";
   try {
-    const d = await rpc("dash_member_unlock", { p_email: email, p_pin: pin, p_code: code });
+    const d = await rpc("dash_member_unlock_pin", { p_email: email, p_pin: pin });
     setSessionToken(d.token);
     awayLocked = false;
     await enterDashboard();
@@ -511,11 +507,10 @@ function inviteEntry(ev) {
 }
 
 /* ---------------- member setup (from invite code) ---------------- */
-const memberSetup = { code: "", info: null, secret: null, step: 1, recovery: null, role: "" };
+const memberSetup = { code: "", info: null, step: 1, recovery: null, role: "" };
 
 async function renderMemberSetup(code) {
   memberSetup.code = code;
-  memberSetup.secret = null;
   memberSetup.step = 1;
   memberSetup.recovery = null;
   lockShell("Setting up your login", `<p class="dim" style="margin-top:1rem">Checking your invite code…</p>`);
@@ -536,7 +531,7 @@ async function renderMemberSetup(code) {
     }
     if (info.status === "active") {
       lockShell("Already set up", `
-        <p class="dim" style="margin-top:1rem">Your login is already set up — sign in with your PIN + authenticator code instead.</p>
+        <p class="dim" style="margin-top:1rem">Your login is already set up — sign in with your email + PIN instead.</p>
         <button type="button" class="btn btn-primary btn-big" style="margin-top:1rem" onclick="switchToMemberSignIn()">Go to team member sign-in</button>`);
       return;
     }
@@ -559,60 +554,39 @@ function authQrHtml(otpauthUrl) {
     return `<div class="qr-box" role="img" aria-label="QR code to scan with your authenticator app">${qr.createSvgTag({ cellSize: 4, margin: 8, scalable: true })}</div>`;
   } catch (e) { return ""; }
 }
-function memberOtpauthUrl() {
-  const label = encodeURIComponent("TrekCan Dashboard:" + (memberSetup.info.name || "Team member"));
-  return `otpauth://totp/${label}?secret=${memberSetup.secret}&issuer=${encodeURIComponent("TrekCan Dashboard")}`;
-}
-
 function switchToMemberSignIn() { unlockMode = "member"; drawUnlock(""); }
 function drawMemberSetupStep() {
   const info = memberSetup.info;
   const roleLabel = info.role === "manager" ? "Manager" : "Accountant";
   if (memberSetup.recovery) {
     lockShell("Save your recovery codes", `
-      <p class="dim" style="margin-top:1rem">Your login is on: <strong style="color:var(--text)">PIN + authenticator code</strong> every time.
-      These 8 codes are your backup if you lose your phone — each works once, in place of the authenticator code.
-      Write them down somewhere safe. They won't be shown again.</p>
+      <p class="dim" style="margin-top:1rem">Your login is on: <strong style="color:var(--text)">your email + PIN</strong> every time —
+      no phone, no app. These 8 codes are the company's backup record for your login: if you ever forget
+      your PIN, the owner can reset it for you, and these codes prove the login is yours.
+      <strong style="color:var(--text)">Give a copy of these codes to the company (the owner) for safekeeping</strong>,
+      and keep a copy somewhere safe yourself. They won't be shown again.</p>
       <ul class="recovery-grid">${memberSetup.recovery.map((c) => `<li>${esc(c)}</li>`).join("")}</ul>
       <button type="button" class="btn btn-ghost" onclick="copyRecoveryMember(this)">Copy codes</button>
       <button type="button" class="btn btn-primary btn-big" style="margin-top:1rem" onclick="finishMemberSetup()">I saved them — open my dashboard</button>`);
     return;
   }
-  if (memberSetup.step === 1 || !memberSetup.secret) {
+  if (memberSetup.step === 1) {
     lockShell(`Welcome, ${esc(info.name)}`, `
       <p class="dim" style="margin-top:1rem">The owner invited you as a <strong style="color:var(--text)">${roleLabel}</strong>.
-      You'll set up your own lock: a <strong style="color:var(--text)">PIN</strong> plus an
-      <strong style="color:var(--text)">authenticator code</strong> from an app on your phone — the dashboard
-      itself works fine on a computer; your phone just shows the 6-digit code when you sign in.</p>
-      <p class="dim">Step 1 of 3: get your personal setup key.</p>
-      <button type="button" class="btn btn-primary btn-big" id="ms-begin-btn" onclick="memberSetupBegin()">Get my setup key</button>
+      You'll set up your own lock: just a <strong style="color:var(--text)">PIN</strong> — no phone, no
+      authenticator app. The dashboard works on this computer, and your email + PIN is all you'll
+      need to sign in.</p>
+      <p class="dim">Step 1 of 2: choose your PIN.</p>
+      <button type="button" class="btn btn-primary btn-big" id="ms-begin-btn" onclick="memberSetupToPin()">Choose my PIN</button>
       ${errBox("ms-err")}
       <div class="mode-links">
         <button type="button" class="btn btn-ghost" onclick="renderUnlock('')">Cancel</button>
       </div>`);
     return;
   }
-  if (memberSetup.step === 2) {
-    const grouped = memberSetup.secret.replace(/(.{4})/g, "$1 ").trim();
-    lockShell("Add the key to your authenticator app", `
-      <p class="dim" style="margin-top:1rem">Step 2 of 3: the dashboard can stay on this computer — the code lives on
-      your phone. In your authenticator app (Google Authenticator, Microsoft Authenticator, Authy — any of them),
-      add a new account and <strong style="color:var(--text)">scan this QR code</strong> with your phone:</p>
-      ${authQrHtml(memberOtpauthUrl())}
-      <p class="dim" style="margin-top:1rem">No camera handy? Choose <strong style="color:var(--text)">“Enter a setup key”</strong>
-      in the app instead and type this key:</p>
-      <p class="secret-box" style="margin-top:1rem">${esc(grouped)}</p>
-      <div style="display:flex;gap:.5rem;flex-wrap:wrap;margin-top:.75rem">
-        <button type="button" class="btn btn-ghost" onclick="copyMemberSecret(this)">Copy key</button>
-      </div>
-      <p class="dim small" style="margin-top:.75rem">Keep this key private — anyone with it can make your codes.</p>
-      <button type="button" class="btn btn-primary btn-big" style="margin-top:1rem" onclick="memberSetupToStep3()">I added it — next</button>
-      ${errBox("ms-err")}`);
-    return;
-  }
-  lockShell("Choose your PIN and prove the code", `
-    <p class="dim" style="margin-top:1rem">Step 3 of 3: choose a PIN of at least 6 digits, then enter the 6-digit code
-    your authenticator app is showing for this account right now.</p>
+  lockShell("Choose your PIN", `
+    <p class="dim" style="margin-top:1rem">Step 2 of 2: choose a PIN of at least 6 digits. That's the whole
+    setup — when you tap the button, you'll get 8 recovery codes to save and share with the company.</p>
     <form onsubmit="return memberSetupConfirm(event)">
       <div class="field" style="margin-top:1rem">
         <label class="lbl" for="ms-pin">New PIN (6+ digits)</label>
@@ -622,44 +596,25 @@ function drawMemberSetupStep() {
         <label class="lbl" for="ms-pin2">Type the PIN again</label>
         <input class="inp" id="ms-pin2" type="password" inputmode="numeric" autocomplete="new-password" required>
       </div>
-      <div class="field">
-        <label class="lbl" for="ms-code">6-digit authenticator code</label>
-        <input class="inp" id="ms-code" inputmode="numeric" autocomplete="one-time-code" required>
-      </div>
       <button type="submit" class="btn btn-primary btn-big" id="ms-confirm-btn">Turn on my login</button>
-      <button type="button" class="btn btn-ghost" style="margin-top:.75rem" onclick="memberSetupBackToStep2()">← Back to the QR code / setup key</button>
+      <button type="button" class="btn btn-ghost" style="margin-top:.75rem" onclick="memberSetupBackToStart()">← Back</button>
       ${errBox("ms-err")}
     </form>`);
 }
-async function memberSetupBegin() {
-  const btn = document.getElementById("ms-begin-btn");
-  if (btn) { btn.disabled = true; btn.textContent = "Getting your key…"; }
-  try {
-    const d = await rpc("dash_begin_member_setup", { p_invite_code: memberSetup.code });
-    memberSetup.secret = d.totp_secret;
-    memberSetup.step = 2;
-    drawMemberSetupStep();
-  } catch (e) {
-    if (btn) { btn.disabled = false; btn.textContent = "Get my setup key"; }
-    setErr("ms-err", e.message);
-  }
-}
-function copyMemberSecret(btn) { copyText(memberSetup.secret || "", btn); }
 function copyRecoveryMember(btn) { copyText((memberSetup.recovery || []).join("\n"), btn); }
-function memberSetupToStep3() { memberSetup.step = 3; drawMemberSetupStep(); }
-function memberSetupBackToStep2() { memberSetup.step = 2; drawMemberSetupStep(); }
+function memberSetupToPin() { memberSetup.step = 2; drawMemberSetupStep(); }
+function memberSetupBackToStart() { memberSetup.step = 1; drawMemberSetupStep(); }
 async function memberSetupConfirm(ev) {
   ev.preventDefault();
   const pin = document.getElementById("ms-pin").value.replace(/\D/g, "");
   const pin2 = document.getElementById("ms-pin2").value.replace(/\D/g, "");
-  const code = document.getElementById("ms-code").value.trim();
   if (pin.length < 6) { setErr("ms-err", "Use a numeric PIN of at least 6 digits."); return false; }
   if (pin !== pin2) { setErr("ms-err", "The two PINs don't match. Type them again."); return false; }
   const btn = document.getElementById("ms-confirm-btn");
   btn.disabled = true; btn.textContent = "Turning on your login…";
   try {
-    const d = await rpc("dash_confirm_member_setup", {
-      p_invite_code: memberSetup.code, p_pin: pin, p_totp_secret: memberSetup.secret, p_code: code,
+    const d = await rpc("dash_confirm_member_setup_pin", {
+      p_invite_code: memberSetup.code, p_pin: pin,
     });
     setSessionToken(d.token);
     memberSetup.recovery = d.recovery_codes;
@@ -1997,8 +1952,8 @@ function accessHtml() {
       <div class="section-head"><span class="ring">🔑</span>
         <div><h2>Access levels</h2><p>Who can sign in to this dashboard, and exactly how much each level can see and do.</p></div>
       </div>
-      <p class="dim" style="margin-top:.9rem">People you invite below get their <strong class="accent">own login with their own PIN +
-      authenticator code</strong> (never yours), and the server only ever shows them their slice — the limits below
+      <p class="dim" style="margin-top:.9rem">People you invite below get their <strong class="accent">own login with their own PIN</strong>
+      (never yours — and no phone or authenticator app for them; your own owner login keeps its authenticator), and the server only ever shows them their slice — the limits below
       are enforced on every screen and every action, not just hidden.
       Unlocking locked accounts stays <strong class="accent">owner-only</strong> — limited accounts can never do it.</p>
       <ul class="clean grid grid-3" style="gap:.75rem;margin-top:1.25rem">
@@ -2020,7 +1975,7 @@ function accessHtml() {
 
     <section class="panel" style="margin-top:1.25rem" aria-label="Team members">
       <div class="section-head"><span class="ring">👥</span>
-        <div><h2>Team members</h2><p>Invite someone with their own login — their own PIN + authenticator, never yours.</p></div>
+        <div><h2>Team members</h2><p>Invite someone with their own login — their own PIN, never yours, and no phone needed.</p></div>
       </div>
       <p class="dim" style="margin-top:.9rem">Create the invite, then give them the <strong class="accent">invite code</strong> (text, email,
       in person — your pick). They open this dashboard, tap
@@ -2153,6 +2108,7 @@ function memberListHtml() {
           <button type="button" class="btn btn-ghost btn-sm" style="letter-spacing:normal" onclick="copyText('${esc(m.invite_code)}', this)">Copy code</button>
         </p>` : ""}
         <div style="display:flex;flex-wrap:wrap;gap:.5rem;margin-top:.75rem" id="member-actions-${m.id}">
+          ${m.status === "active" ? `<button type="button" class="btn btn-outline btn-sm" onclick="showMemberPinReset(${m.id})">Reset PIN</button>` : ""}
           ${m.status !== "revoked" ? `<button type="button" class="btn btn-danger-outline btn-sm" onclick="confirmMemberAction(${m.id}, 'revoke')">Revoke access</button>` : ""}
           ${m.status === "revoked" ? `<button type="button" class="btn btn-ghost btn-sm" onclick="confirmMemberAction(${m.id}, 'remove')">🗑 Remove record</button>` : ""}
         </div>
@@ -2176,6 +2132,30 @@ async function doMemberAction(id, kind) {
     await rpc(kind === "revoke" ? "dash_revoke_member" : "dash_remove_member", { p_token: sessionToken, p_id: id });
     await loadMembers();
   } catch (e) { alert(e.message); }
+}
+function showMemberPinReset(id) {
+  const m = (membersCache || []).find((x) => x.id === id);
+  const slot = document.getElementById(`member-actions-${id}`);
+  if (!slot || !m) return;
+  slot.innerHTML = `
+    <form onsubmit="return doMemberPinReset(event, ${id})" style="display:flex;flex-wrap:wrap;gap:.5rem;align-items:center">
+      <span style="font-weight:700">New PIN for ${esc(m.name)}:</span>
+      <input class="inp" id="reset-pin-${id}" type="password" inputmode="numeric" autocomplete="new-password" placeholder="6+ digits" style="max-width:10rem">
+      <button type="submit" class="btn btn-danger btn-sm">Set new PIN</button>
+      <button type="button" class="btn btn-ghost btn-sm" onclick="loadMembers()">Cancel</button>
+    </form>
+    <p class="dim small" style="margin:.5rem 0 0">Their open sessions end right away and they'll sign in with this new PIN.
+    Give it to them in person or by a channel you trust — it isn't stored or shown again here.</p>`;
+}
+async function doMemberPinReset(ev, id) {
+  ev.preventDefault();
+  const pin = document.getElementById(`reset-pin-${id}`).value.replace(/\D/g, "");
+  if (pin.length < 6) { alert("Use a numeric PIN of at least 6 digits."); return false; }
+  try {
+    await rpc("dash_reset_member_pin", { p_token: sessionToken, p_member_id: id, p_new_pin: pin });
+    await loadMembers();
+  } catch (e) { alert(e.message); }
+  return false;
 }
 
 /* ---------------- alerts (owner only, real server events) ---------------- */
@@ -2339,8 +2319,8 @@ function openSecurity() {
     <section aria-label="Who can access">
       <h3>Who can access</h3>
       <p class="dim" style="margin-top:.4rem">You invite Managers and Accountants from the Access tab. Each person gets their own login with their own
-      PIN + authenticator — never yours — and sees only their role's slice. Revoking someone there ends their
-      access immediately; your lock is never touched.</p>
+      PIN — never yours, and no phone or authenticator app for them — and sees only their role's slice. You can
+      reset their PIN or revoke them there any time; revoking ends their access immediately, and your lock is never touched.</p>
       <ul class="clean" style="display:grid;gap:.75rem;margin-top:.75rem">
         ${roles.map((r) => `
         <li class="plate">
