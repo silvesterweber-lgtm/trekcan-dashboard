@@ -311,9 +311,12 @@ function drawSetupStep() {
   if (setupState.step === 2) {
     const grouped = setupState.secret.replace(/(.{4})/g, "$1 ").trim();
     lockShell("Add the key to your authenticator app", `
-      <p class="dim" style="margin-top:1rem">Step 2 of 3: in your authenticator app (Google Authenticator, Microsoft
-      Authenticator, Authy — any of them), add a new account and choose <strong style="color:var(--text)">“Enter a setup key”</strong>.
-      Name it anything you like, and type this key:</p>
+      <p class="dim" style="margin-top:1rem">Step 2 of 3: the dashboard can stay on this computer — the code lives on
+      your phone. In your authenticator app (Google Authenticator, Microsoft Authenticator, Authy — any of them),
+      add a new account and <strong style="color:var(--text)">scan this QR code</strong>:</p>
+      ${authQrHtml(setupState.otpauthUrl || ("otpauth://totp/TrekCan%20Owner:owner?secret=" + setupState.secret + "&issuer=TrekCan%20Dashboard"))}
+      <p class="dim" style="margin-top:1rem">No camera handy? Choose <strong style="color:var(--text)">“Enter a setup key”</strong>
+      in the app instead, name it anything you like, and type this key:</p>
       <p class="secret-box" style="margin-top:1rem">${esc(grouped)}</p>
       <div style="display:flex;gap:.5rem;flex-wrap:wrap;margin-top:.75rem">
         <button type="button" class="btn btn-ghost" onclick="copySetupSecret(this)">Copy key</button>
@@ -341,6 +344,7 @@ function drawSetupStep() {
         <input class="inp" id="setup-code" inputmode="numeric" autocomplete="one-time-code" required>
       </div>
       <button type="submit" class="btn btn-primary btn-big" id="setup-confirm-btn">Turn on my lock</button>
+      <button type="button" class="btn btn-ghost" style="margin-top:.75rem" onclick="setupBackToStep2()">← Back to the QR code / setup key</button>
       ${errBox("setup-err")}
     </form>`);
 }
@@ -362,6 +366,7 @@ async function setupBegin() {
 function copySetupSecret(btn) { copyText(setupState.secret || "", btn); }
 function copyRecovery(btn) { copyText((setupState.recovery || []).join("\n"), btn); }
 function setupToStep3() { setupState.step = 3; drawSetupStep(); }
+function setupBackToStep2() { setupState.step = 2; drawSetupStep(); }
 async function setupConfirm(ev) {
   ev.preventDefault();
   const pin = document.getElementById("setup-pin").value.replace(/\D/g, "");
@@ -542,6 +547,23 @@ async function renderMemberSetup(code) {
       <button type="button" class="btn btn-primary btn-big" style="margin-top:1rem" onclick="renderUnlock('')">Back to unlock</button>`);
   }
 }
+
+/* QR for authenticator setup: dashboard on a computer, phone scans the
+   screen. Generated locally (qrcode.js) — the setup key never leaves
+   this page. Manual key entry below stays as the fallback. */
+function authQrHtml(otpauthUrl) {
+  try {
+    const qr = qrcode(0, "M");
+    qr.addData(otpauthUrl);
+    qr.make();
+    return `<div class="qr-box" role="img" aria-label="QR code to scan with your authenticator app">${qr.createSvgTag({ cellSize: 4, margin: 8, scalable: true })}</div>`;
+  } catch (e) { return ""; }
+}
+function memberOtpauthUrl() {
+  const label = encodeURIComponent("TrekCan Dashboard:" + (memberSetup.info.name || "Team member"));
+  return `otpauth://totp/${label}?secret=${memberSetup.secret}&issuer=${encodeURIComponent("TrekCan Dashboard")}`;
+}
+
 function switchToMemberSignIn() { unlockMode = "member"; drawUnlock(""); }
 function drawMemberSetupStep() {
   const info = memberSetup.info;
@@ -560,7 +582,8 @@ function drawMemberSetupStep() {
     lockShell(`Welcome, ${esc(info.name)}`, `
       <p class="dim" style="margin-top:1rem">The owner invited you as a <strong style="color:var(--text)">${roleLabel}</strong>.
       You'll set up your own lock: a <strong style="color:var(--text)">PIN</strong> plus an
-      <strong style="color:var(--text)">authenticator code</strong> from an app on your phone.</p>
+      <strong style="color:var(--text)">authenticator code</strong> from an app on your phone — the dashboard
+      itself works fine on a computer; your phone just shows the 6-digit code when you sign in.</p>
       <p class="dim">Step 1 of 3: get your personal setup key.</p>
       <button type="button" class="btn btn-primary btn-big" id="ms-begin-btn" onclick="memberSetupBegin()">Get my setup key</button>
       ${errBox("ms-err")}
@@ -572,8 +595,12 @@ function drawMemberSetupStep() {
   if (memberSetup.step === 2) {
     const grouped = memberSetup.secret.replace(/(.{4})/g, "$1 ").trim();
     lockShell("Add the key to your authenticator app", `
-      <p class="dim" style="margin-top:1rem">Step 2 of 3: in your authenticator app, add a new account and choose
-      <strong style="color:var(--text)">“Enter a setup key”</strong>. Type this key:</p>
+      <p class="dim" style="margin-top:1rem">Step 2 of 3: the dashboard can stay on this computer — the code lives on
+      your phone. In your authenticator app (Google Authenticator, Microsoft Authenticator, Authy — any of them),
+      add a new account and <strong style="color:var(--text)">scan this QR code</strong> with your phone:</p>
+      ${authQrHtml(memberOtpauthUrl())}
+      <p class="dim" style="margin-top:1rem">No camera handy? Choose <strong style="color:var(--text)">“Enter a setup key”</strong>
+      in the app instead and type this key:</p>
       <p class="secret-box" style="margin-top:1rem">${esc(grouped)}</p>
       <div style="display:flex;gap:.5rem;flex-wrap:wrap;margin-top:.75rem">
         <button type="button" class="btn btn-ghost" onclick="copyMemberSecret(this)">Copy key</button>
@@ -600,6 +627,7 @@ function drawMemberSetupStep() {
         <input class="inp" id="ms-code" inputmode="numeric" autocomplete="one-time-code" required>
       </div>
       <button type="submit" class="btn btn-primary btn-big" id="ms-confirm-btn">Turn on my login</button>
+      <button type="button" class="btn btn-ghost" style="margin-top:.75rem" onclick="memberSetupBackToStep2()">← Back to the QR code / setup key</button>
       ${errBox("ms-err")}
     </form>`);
 }
@@ -619,6 +647,7 @@ async function memberSetupBegin() {
 function copyMemberSecret(btn) { copyText(memberSetup.secret || "", btn); }
 function copyRecoveryMember(btn) { copyText((memberSetup.recovery || []).join("\n"), btn); }
 function memberSetupToStep3() { memberSetup.step = 3; drawMemberSetupStep(); }
+function memberSetupBackToStep2() { memberSetup.step = 2; drawMemberSetupStep(); }
 async function memberSetupConfirm(ev) {
   ev.preventDefault();
   const pin = document.getElementById("ms-pin").value.replace(/\D/g, "");
