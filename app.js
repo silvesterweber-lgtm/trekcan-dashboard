@@ -10,7 +10,7 @@
 const SB_URL = "https://vsgkstedalolmabeyfor.supabase.co";
 const SB_KEY = "sb_publishable_i-ni7Gz6G4xNa-aK2c5dQg_ij-dUh55";
 
-const EDITIONS = ["Semi Truck", "Gas & Diesel", "RV", "EV", "Motorcycle", "Fleet"];
+const EDITIONS = ["Semi Truck", "Gas & Diesel", "RV", "EV", "Motorcycle"];
 const OCCUPYING = ["free_prelaunch", "paid_active", "paused"];
 const TOTAL_SLOTS = ALL_CA_REGIONS.length * 3;
 
